@@ -13,7 +13,7 @@ export function exportPalace(result, palaceNum) {
     let md = `### 【${p.num}宮 ${p.name}】\n`;
     
     // 中宮特例
-    if (p.num === 5 && !result.isDayQimen) {
+    if (p.num === 5) {
         if (isMingPan) {
             md += `- **大限**：${p.daXian ? `${p.daXian.start}~${p.daXian.end}` : '無'}\n`;
             md += `- **備註**：天禽星(寄坤二宮)\n`;
