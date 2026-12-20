@@ -70,102 +70,62 @@ function getCanonicalQimenYear(solarYear, siZhu) {
 }
 
 // ── 年月日家定局與計算輔助函數 ──
+/**
+ * 年家定局：一律陰遁，六十年一元，三元一百八十年循環。
+ * 1864 甲子起上元陰一、1924 甲子起中元陰四、1984 甲子起下元陰七。
+ */
 function getYearQimenInfo(year) {
-    const startYear = 1984; // 近代最近的一個甲子年
-    let y = year;
-    if (y < startYear) {
-        y += Math.ceil((startYear - y) / 60) * 60;
-    }
-    const offset = (y - startYear) % 60; // 0-59
-    const yuanOffset = Math.floor(offset / 20); // 0: 上元, 1: 中元, 2: 下元
-
-    const yuanName = ['上元', '中元', '下元'][yuanOffset];
-    const juNum = [1, 4, 7][yuanOffset]; // 陰一、陰四、陰七局
-    return { juNum, isYin: true, yuanName };
+    const yuan = ((Math.floor((year - 1864) / 60) % 3) + 3) % 3;
+    return { juNum: [1, 4, 7][yuan], isYin: true, yuanName: ['上元', '中元', '下元'][yuan] };
 }
 
+/**
+ * 月家定局：一律陰遁，五年（六十個月）為一元，每元固定一局。
+ * 以年柱的符頭（甲、己年）分元：符頭為子午卯酉＝上元陰一、寅申巳亥＝中元陰四、辰戌丑未＝下元陰七。
+ */
 function getMonthQimenInfo(siZhu) {
-    // 依據傳統月家排盤法，直接以年支定局 (五年一元皆不變，實務上等同由所屬年的大元決定，但最簡化判定為年支)：
-    // 子午卯酉: 陰七局 (上元)
-    // 寅申巳亥: 陰一局 (中元)
-    // 辰戌丑未: 陰四局 (下元)
-    const zhiIdx = DI_ZHI.indexOf(siZhu.yearZhi);
-    let baseJu = 7;
-    let yuanName = '';
-
-    if ([0, 3, 6, 9].includes(zhiIdx)) { // 子、午、卯、酉
-        yuanName = '上元';
-        baseJu = 7;
-    } else if ([2, 5, 8, 11].includes(zhiIdx)) { // 寅、申、巳、亥
-        yuanName = '中元';
-        baseJu = 1;
-    } else if ([1, 4, 7, 10].includes(zhiIdx)) { // 辰、戌、丑、未
-        yuanName = '下元';
-        baseJu = 4;
-    }
-
-    return { juNum: baseJu, isYin: true, yuanName };
+    const yuan = Math.floor(gzIdx(siZhu.yearGan, siZhu.yearZhi) / 5) % 3;
+    return { juNum: [1, 4, 7][yuan], isYin: true, yuanName: ['上元', '中元', '下元'][yuan] };
 }
 
-// ── 日家休門太乙排盤法專屬 ──
-function getCivilMinuteKey({ year, month, day, hour = 0, minute = 0 }) {
-    return (((year * 13 + month) * 32 + day) * 24 + hour) * 60 + minute;
+// ── 日家定局 ──
+const DAY_MS = 86400000;
+const nearestJiaZiCache = new Map();
+
+/** 距離冬至／夏至最近的甲子日（以 UTC 日序表示） */
+function getNearestJiaZiDay(year, solsticeMonth) {
+    const key = `${year}-${solsticeMonth}`;
+    if (nearestJiaZiCache.has(key)) return nearestJiaZiCache.get(key);
+    const solstice = Solar.fromYmd(year, solsticeMonth, 15).getLunar().getNextJieQi(true).getSolar();
+    const solsticeDay = Date.UTC(solstice.getYear(), solstice.getMonth() - 1, solstice.getDay()) / DAY_MS;
+    const lunar = Solar.fromYmd(solstice.getYear(), solstice.getMonth(), solstice.getDay()).getLunar();
+    const idx = gzIdx(lunar.getDayGan(), lunar.getDayZhi()); // 距前一個甲子日的天數
+    const result = idx < 30 ? solsticeDay - idx : solsticeDay + (60 - idx);
+    nearestJiaZiCache.set(key, result);
+    return result;
 }
 
-function getRiJiaSolsticeBoundary(year, month, expectedName) {
-    const jieQi = Solar.fromYmd(year, month, 15).getLunar().getNextJieQi(true);
-    const jieQiSolar = jieQi.getSolar();
-
-    // 日家採「晚子時換日」：節氣曆日的前一晚 23:00 即換遁，
-    // 不以天文交節的精確分鐘作為日家邊界。
-    const calendarDay = jieQi.getName() === expectedName
-        ? { year: jieQiSolar.getYear(), month: jieQiSolar.getMonth(), day: jieQiSolar.getDay(), hour: 0, minute: 0 }
-        : { year, month, day: month === 6 ? 21 : 22, hour: 0, minute: 0 };
-
-    return addCivilMinutes(calendarDay, -60);
-}
-
-function getRiJiaQimenPalaces(year, month, day, hour, minute, siZhu) {
-    const target = getCivilMinuteKey({ year, month, day, hour, minute });
-    const xiazhi = getCivilMinuteKey(getRiJiaSolsticeBoundary(year, 6, '夏至'));
-    const dongzhi_this = getCivilMinuteKey(getRiJiaSolsticeBoundary(year, 12, '冬至'));
-    const dongzhi_prev = getCivilMinuteKey(getRiJiaSolsticeBoundary(year - 1, 12, '冬至'));
-
-    let isYin = false;
-    if (target >= dongzhi_prev && target < xiazhi) isYin = false;
-    else if (target >= xiazhi && target < dongzhi_this) isYin = true;
-    else isYin = false;
-
-    const dayGzIdx = gzIdx(siZhu.dayGan, siZhu.dayZhi);
-    const groupIdx = Math.floor(dayGzIdx / 3); // 0-19組
-    const yangPalaces = [1, 2, 3, 4, 6, 7, 8, 9, 1, 2, 3, 4, 6, 7, 8, 9, 1, 2, 3, 4];
-    const yinPalaces = [9, 8, 7, 6, 4, 3, 2, 1, 9, 8, 7, 6, 4, 3, 2, 1, 9, 8, 7, 6];
-
-    const xiuPalace = isYin ? yinPalaces[groupIdx] : yangPalaces[groupIdx];
-    const isYangGan = ['甲', '丙', '戊', '庚', '壬'].includes(siZhu.dayGan);
-
-    const doors = ['休門', '生門', '傷門', '杜門', '景門', '死門', '驚門', '開門'];
-    const doorRing = isYangGan ? RING : [...RING].reverse();
-    const doorStartIdx = doorRing.indexOf(xiuPalace);
-    const doorPan = { 5: '' };
-    for (let i = 0; i < 8; i++) {
-        doorPan[doorRing[(doorStartIdx + i) % 8]] = doors[i];
-    }
-
-    const DAY_STARS = ['太乙', '攝提', '軒轅', '招搖', '天符', '青龍', '咸池', '太陰', '天乙'];
-    let taiYiStartPalace = (!isYin) ? ((8 + dayGzIdx - 1) % 9 + 1) : ((2 - (dayGzIdx % 9) + 9) % 9 || 9);
-
-    // 排九星 (按九宮數字飛滿，陽遁順飛、陰遁逆飛)
-    const starPalaceSeq = (!isYin) ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : [9, 8, 7, 6, 5, 4, 3, 2, 1];
-    const starStartIdx = starPalaceSeq.indexOf(taiYiStartPalace);
-    const starPan = {};
-    for (let i = 0; i < 9; i++) {
-        starPan[starPalaceSeq[(starStartIdx + i) % 9]] = DAY_STARS[i];
-    }
-
-    const xuns = ['甲子', '甲戌', '甲申', '甲午', '甲辰', '甲寅'];
-    const xun_idx = Math.floor(dayGzIdx / 10);
-    return { doorPan, starPan, isYin, xunName: xuns[xun_idx] };
+/**
+ * 日家定局：一日一局。自最接近冬至的甲子日起陽遁一局、逐日順推；
+ * 自最接近夏至的甲子日起陰遁九局、逐日逆推。六十日一元，各元甲子日為陽 1、7、4／陰 9、3、6 局。
+ */
+export function getDayQimenInfo({ year, month, day }) {
+    const target = Date.UTC(year, month - 1, day) / DAY_MS;
+    const starts = [
+        { start: getNearestJiaZiDay(year - 1, 12), isYin: false },
+        { start: getNearestJiaZiDay(year, 6), isYin: true },
+        { start: getNearestJiaZiDay(year, 12), isYin: false },
+    ];
+    // 冬至甲子可能落在隔年一、二月，此時年初仍屬前一個夏至起算的陰遁
+    const current = starts.filter(s => s.start <= target).at(-1)
+        || { start: getNearestJiaZiDay(year - 1, 6), isYin: true };
+    const days = target - current.start;
+    return {
+        juNum: current.isYin ? 9 - (days % 9) : (days % 9) + 1,
+        isYin: current.isYin,
+        yuanName: ['上元', '中元', '下元'][Math.floor(days / 60) % 3],
+        jieqiName: current.isYin ? '夏至後' : '冬至後',
+    };
 }
 
 // ── 1. 節氣定局 (時家置閏法精密推算) ──
@@ -526,7 +486,6 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
 
     let juNum, isYin, yuanName, jieqiName;
     let targetGan, targetZhi, doorTargetZhi;
-    let isDayQimen = false;
 
     if (chartType === '年家奇門') {
         // 元運與年柱共用同一個立春換年基準，避免元旦先換局、年柱卻仍屬前一年。
@@ -538,13 +497,14 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
         juNum = info.juNum; isYin = info.isYin; yuanName = info.yuanName; jieqiName = jqInfoOrig.jieqiName;
         targetGan = siZhu.monthGan; targetZhi = siZhu.monthZhi; doorTargetZhi = siZhu.monthZhi;
     } else if (chartType === '日家奇門') {
-        isDayQimen = true;
+        let chartDate = { year, month, day };
         if (hour >= 23) {
             const nextDay = addCivilMinutes({ year, month, day, hour, minute }, 60);
             chartSiZhu = getSiZhu(nextDay.year, nextDay.month, nextDay.day, nextDay.hour, nextDay.minute);
+            chartDate = nextDay;
         }
-        juNum = jqInfoOrig.juNum; isYin = jqInfoOrig.isYin;
-        yuanName = ['上元', '中元', '下元'][jqInfoOrig.yuan]; jieqiName = jqInfoOrig.jieqiName;
+        const info = getDayQimenInfo(chartDate);
+        juNum = info.juNum; isYin = info.isYin; yuanName = info.yuanName; jieqiName = info.jieqiName;
         targetGan = chartSiZhu.dayGan; targetZhi = chartSiZhu.dayZhi; doorTargetZhi = chartSiZhu.dayZhi;
     } else if (chartType === '陰盤奇門') {
         const yinJu = getYinPanJu(solar, siZhu);
@@ -556,38 +516,18 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
         targetGan = siZhu.hourGan; targetZhi = siZhu.hourZhi; doorTargetZhi = siZhu.hourZhi;
     }
 
-    let diPan = {}, xunInfo = {}, starPan = {}, tianPan = {}, doorPan = {}, shenPan = {};
-    let dayQimenXun = '';
-
-    if (isDayQimen) {
-        const riRes = getRiJiaQimenPalaces(year, month, day, hour, minute, chartSiZhu);
-        doorPan = riRes.doorPan;
-        starPan = riRes.starPan;
-        isYin = riRes.isYin;
-        dayQimenXun = riRes.xunName;
-        xunInfo = getXunInfo(targetGan, targetZhi, { 1: '戊' });
-    } else {
-        diPan = buildDiPan(juNum, isYin);
-        xunInfo = getXunInfo(targetGan, targetZhi, diPan);
-        const starRes = buildStarAndTianPan(diPan, xunInfo, targetGan);
-        starPan = starRes.starPan;
-        tianPan = starRes.tianPan;
-
-        const doorZhiToUse = doorTargetZhi || xunInfo.xunHeadZhi;
-        const doorRes = buildDoorPan(diPan, xunInfo, doorZhiToUse, isYin);
-        doorPan = doorRes.doorPan;
-    }
-
+    const diPan = buildDiPan(juNum, isYin);
+    const xunInfo = getXunInfo(targetGan, targetZhi, diPan);
+    const { starPan, tianPan } = buildStarAndTianPan(diPan, xunInfo, targetGan);
+    const { doorPan } = buildDoorPan(diPan, xunInfo, doorTargetZhi, isYin);
     const shenRes = buildShenPan(starPan, xunInfo.zhiFuXing, isYin);
-    shenPan = shenRes.shenPan;
+    const shenPan = shenRes.shenPan;
 
     let fuYinFanYinStr = '';
-    if (!isDayQimen) {
-        if (starPan[1] === '天蓬') fuYinFanYinStr += '星伏';
-        if (starPan[1] === '天英') fuYinFanYinStr += '星反';
-        if (doorPan[1] === '休門') fuYinFanYinStr += '門伏';
-        if (doorPan[1] === '景門') fuYinFanYinStr += '門反';
-    }
+    if (starPan[1] === '天蓬') fuYinFanYinStr += '星伏';
+    if (starPan[1] === '天英') fuYinFanYinStr += '星反';
+    if (doorPan[1] === '休門') fuYinFanYinStr += '門伏';
+    if (doorPan[1] === '景門') fuYinFanYinStr += '門反';
 
     let palaces = PALACE_LAYOUT.map(p => {
         const diG = diPan[p.num] || '';
@@ -602,13 +542,13 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
 
         return {
             ...p,
-            diGan: isDayQimen ? '' : diG,
-            diGanExtra: isDayQimen ? '' : diGExtra,
-            tianGan: isDayQimen ? (p.num === 5 ? `${isYin ? '陰' : '陽'}${targetGan}${targetZhi}日` : '') : tianGanToUse,
-            tianGanExtra: isDayQimen ? '' : tianGExtra,
+            diGan: diG,
+            diGanExtra: diGExtra,
+            tianGan: tianGanToUse,
+            tianGanExtra: tianGExtra,
             star: starToUse,
             door: dr,
-            shen: isDayQimen ? '' : (shenPan[p.num] || ''),
+            shen: shenPan[p.num] || '',
             extraStar: '',
             extraGan: '',
             yinGan: '',
@@ -624,7 +564,6 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
     const RING_SEQ = [1, 8, 3, 4, 9, 2, 7, 6];
     const tpArr = RING_SEQ.map(num => {
         const p = palaces.find(x => x.num === num);
-        // 如果是日家奇門，天干規則不同，引干可能不適用，但仍照樣回傳現有天干
         return p ? p.tianGan + (p.tianGanExtra || '') : '';
     });
 
@@ -645,7 +584,7 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
     });
 
     // 引干特例：值使宮的天盤干、地盤干、引干三者相同（伏吟）時，引干改為入中飛佈
-    if (!isDayQimen) {
+    {
         const zsPal = palaces.find(p => p.num === zhiShiPalNum);
         const tianFull = zsPal ? zsPal.tianGan + (zsPal.tianGanExtra || '') : '';
         const diFull = zsPal ? zsPal.diGan + (zsPal.diGanExtra || '') : '';
@@ -662,8 +601,13 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
         }
     }
 
+    // 引干由時干推得，年、月、日家不使用
+    if (['年家奇門', '月家奇門', '日家奇門'].includes(chartType)) {
+        palaces = palaces.map(p => ({ ...p, yinGan: '' }));
+    }
+
     const targetZhiStr = chartType === '年家奇門' ? chartSiZhu.yearZhi : chartType === '月家奇門' ? chartSiZhu.monthZhi : chartType === '日家奇門' ? chartSiZhu.dayZhi : chartSiZhu.hourZhi;
-    const xunName = dayQimenXun || (xunInfo.xunNo !== undefined ? XUN_NAMES[xunInfo.xunNo] : '');
+    const xunName = XUN_NAMES[xunInfo.xunNo] || '';
     const baseResult = {
         solar: { year, month, day, hour, minute, weekDay: siZhu.weekDay },
         lunar: { year: chartSiZhu.lunarYear, month: chartSiZhu.lunarMonth, day: chartSiZhu.lunarDay, isLeap: chartSiZhu.isLeapMonth },
@@ -682,7 +626,6 @@ export function calculateQimen(year, month, day, hour, minute, options = {}) {
         zhiShiMen: xunInfo.zhiShiMen || '',
         fuYinFanYin: fuYinFanYinStr,
         chartType,
-        isDayQimen,
         palaces,
     };
 

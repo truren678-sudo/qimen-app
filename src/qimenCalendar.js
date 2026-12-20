@@ -126,14 +126,6 @@ export function checkAuspiciousDirection(palace, chartResult) {
         }
     }
 
-    // 7. 日家奇門特有凶星 (咸池、招搖、攝提)
-    if (chartResult.isDayQimen) {
-        const badDayStars = ['咸池', '招搖', '攝提'];
-        if (badDayStars.includes(palace.star)) {
-            reasons.push(`日家凶星(${palace.star})`);
-        }
-    }
-
     // 若有任何凶相原因，則吉方不成立
     if (reasons.length > 0) {
         isAuspicious = false;

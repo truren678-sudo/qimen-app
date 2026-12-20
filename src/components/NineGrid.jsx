@@ -51,7 +51,7 @@ function StemGroup({ gan, harm, extra, extraHarm, labelPx, hangLabels }) {
 
 const MARK_CLR = { '日': 'bg-[#4395CA]', '時': 'bg-orange-500' };
 
-export function PalaceCell({ palace, isKong, isMa, isDayQimen, isMingPan, onCopy, onPalaceClick, controlZoom = 1, labelPx = 12, marks = [] }) {
+export function PalaceCell({ palace, isKong, isMa, isMingPan, onCopy, onPalaceClick, controlZoom = 1, labelPx = 12, marks = [] }) {
     const { num, name, sym, shen, star, door, tianGan, diGan, tianGanExtra, diGanExtra, extraStar, doorHarm, tianGanHarm, diGanHarm, tianGanExtraHarm, diGanExtraHarm, daXian, personnel12 } = palace;
     const isCenter = num === 5;
 
@@ -66,16 +66,6 @@ export function PalaceCell({ palace, isKong, isMa, isDayQimen, isMingPan, onCopy
     };
 
     if (isCenter) {
-        if (isDayQimen) {
-            const starCls = (star === '太乙' || star === '天乙') ? 'text-red-500' : 'text-gray-900';
-            return (
-                <div className="relative bg-white border border-gray-300 min-h-[160px] p-2 flex flex-col items-center justify-center">
-                    <span className="text-[15px] text-gray-700 tracking-widest leading-none mb-4">{tianGan}</span>
-                    <span className={`text-[20px] font-bold ${starCls} tracking-widest leading-none`}>{star}</span>
-                </div>
-            );
-        }
-
         return (
             <div className="relative bg-white border border-gray-300 min-h-[160px] p-2 flex flex-col items-center justify-center">
                 <span className="absolute top-2 left-2 text-[15px] font-bold text-gray-700">5</span>
@@ -286,7 +276,6 @@ export function NineGrid({ result }) {
                                 palace={p}
                                 isKong={kwPals.includes(p.num)}
                                 isMa={maPal === p.num}
-                                isDayQimen={result.isDayQimen}
                                 isMingPan={isMingPan}
                                 // 縮小時放大複製鈕以利點擊，但上限 1.375 倍，避免蓋到左下角旁的八門
                                 controlZoom={scale < 1 ? Math.min(1 / scale, 1.375) : 1}
